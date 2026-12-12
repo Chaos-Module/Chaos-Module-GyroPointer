@@ -11,94 +11,33 @@ static void status_row(const cube_ui_v1 *ui) {
 static const uint16_t low[] = {0, 25, 300, 1, 0},
                       high[] = {1, 300, 5000, 30, 10};
 static uint16_t v[5];
-static struct {
-  uint32_t page, start, edge, last;
-  int x, y, ax, ay, held, ready, waiting;
-} cursor;
-static void reset_point(uint32_t now) {
-  cursor.ax = cursor.x / 100;
-  cursor.ay = cursor.y / 100;
-  cursor.start = now;
-  cursor.edge = 0;
-  cursor.held = 0;
-}
-static int move(int pos, int delta, int max) {
-  if (delta > 100000)
-    delta = 100000;
-  if (delta < -100000)
-    delta = -100000;
-  pos += delta * v[1] / 100;
-  return pos < 2400 ? 2400 : pos > max ? max : pos;
-}
+extern int32_t pointer_settings(const uint8_t *, uint32_t, uint16_t *);
+extern void pointer_reset(void);
+extern void pointer_update(const cube_motion_sample *, cube_pointer_result *,
+                           const uint16_t *);
 static void sample(const cube_motion_sample *s, cube_pointer_result *r) {
-  r->progress = r->gesture = 0;
-  if (!cursor.ready || cursor.page != s->page) {
-    cursor.ready = 1;
-    cursor.page = s->page;
-    cursor.x = 16800;
-    cursor.y = 24000;
-    reset_point(s->ms);
-    cursor.waiting = 1;
-  }
-  r->x = cursor.x / 100;
-  r->y = cursor.y / 100;
-  if (!s->valid || s->contact) {
-    reset_point(s->ms);
-    cursor.ready = 0;
-    return;
-  }
-  if (cursor.waiting && s->ms - cursor.start < 1000u * v[4])
-    return;
-  if (cursor.waiting) {
-    cursor.waiting = 0;
-    reset_point(s->ms);
-  }
-  cursor.x = move(cursor.x, s->dx, 31200);
-  cursor.y = move(cursor.y, s->dy, 45600);
-  r->x = cursor.x / 100;
-  r->y = cursor.y / 100;
-  uint32_t edge = r->y <= 24    ? 4
-                  : r->y >= 456 ? 5
-                  : r->x <= 24  ? 2
-                  : r->x >= 312 ? 3
-                                : 0;
-  if (edge) {
-    if (cursor.edge != edge || s->ms - cursor.last >= 1000) {
-      r->gesture = edge;
-      cursor.last = s->ms;
-    }
-    cursor.edge = edge;
-    return;
-  }
-  int dx = r->x - cursor.ax, dy = r->y - cursor.ay, d = dx * dx + dy * dy;
-  if (cursor.held && (d < 196 || d <= v[3] * v[3]))
-    return;
-  if (cursor.edge || cursor.held || d > v[3] * v[3])
-    reset_point(s->ms);
-  uint32_t age = s->ms - cursor.start;
-  if (age >= v[2]) {
-    r->gesture = 1;
-    cursor.held = 1;
-    cursor.ax = r->x;
-    cursor.ay = r->y;
-  } else
-    r->progress = age * 100 / v[2];
+  pointer_update(s, r, v);
 }
 static int32_t activate(const cube_host_v1 *h) {
   api = cube_dev(h);
-  if (!api || !api->motion || !h->request_numeric || !h->read_input)
+  if (!api || h->size < sizeof(cube_model_host) || !api->motion ||
+      !h->request_numeric || !h->read_input)
     return -71;
   static const uint16_t defaults[] = {0, 100, 900, 6, 2};
   int n = config.read_config(h->owner, (uint8_t *)v, sizeof v);
   if (n == -2) {
     for (int i = 0; i < 5; i++)
       v[i] = defaults[i];
+    uint8_t raw[14];
+    int length = cube_previous(h, raw, sizeof raw);
+    if (length > 0)
+      pointer_settings(raw, length, v);
   } else if (n != sizeof v)
     return -5;
   for (int i = 0; i < 5; i++)
     if (v[i] < low[i] || v[i] > high[i])
       return -22;
-  cursor.ready = 0;
+  pointer_reset();
   error = 0;
   host = h;
   if (v[0] && api->motion(h->owner, sample)) {
@@ -160,7 +99,7 @@ static int32_t event(uint32_t p, uint32_t a) {
     return -22;
   uint16_t old = v[i];
   v[i] = value;
-  cursor.ready = 0;
+  pointer_reset();
   if (!i)
     error = api->motion(host->owner, value ? sample : NULL);
   if (!error) {

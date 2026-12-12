@@ -1,10 +1,10 @@
 schema = 1
 id = "gyro_pointer"
 name = "触控点"
-version = "0.1.1"
+version = "0.2.0"
 license = "Apache-2.0"
 entry = "cube_plugin"
 sdk_abi = 1
-host_min_size = 184
+host_min_size = 208
 targets = ["p67-3.101.043"]
 capabilities = ["ui.cube.page_layout", "motion.pointer"]
