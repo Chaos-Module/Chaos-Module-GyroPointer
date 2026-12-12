@@ -42,16 +42,16 @@ static void sample(const cube_motion_sample *s, cube_pointer_result *r) {
   }
   r->x = cursor.x / 100;
   r->y = cursor.y / 100;
+  if (!s->valid || s->contact) {
+    reset_point(s->ms);
+    cursor.ready = 0;
+    return;
+  }
   if (cursor.waiting && s->ms - cursor.start < 1000u * v[4])
     return;
   if (cursor.waiting) {
     cursor.waiting = 0;
     reset_point(s->ms);
-  }
-  if (!s->valid || s->contact) {
-    reset_point(s->ms);
-    cursor.ready = 0;
-    return;
   }
   cursor.x = move(cursor.x, s->dx, 31200);
   cursor.y = move(cursor.y, s->dy, 45600);

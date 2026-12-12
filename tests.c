@@ -104,5 +104,22 @@ int main(void) {
   s.page++;
   handler(&s, &r);
   assert(!r.gesture && r.x == 168);
+  s.ms += 1900;
+  s.contact = 1;
+  handler(&s, &r);
+  assert(!cursor.ready && !r.gesture && !r.progress);
+  s.contact = 0;
+  s.ms += 110;
+  handler(&s, &r);
+  assert(cursor.waiting && !r.gesture && r.x == 168);
+  s.ms += 1900;
+  handler(&s, &r);
+  assert(cursor.waiting && !r.gesture);
+  s.ms += 100;
+  handler(&s, &r);
+  assert(r.gesture == 2);
+  s.valid = 0;
+  handler(&s, &r);
+  assert(!cursor.ready && !r.gesture);
   assert(!deactivate() && !handler);
 }
