@@ -76,6 +76,91 @@ static int32_t numeric(uint32_t o, const uint8_t *b, uint32_t n, uint32_t a) {
   assert(o == 7 && n == 3 && b[0] == '1' && a == 12);
   return 0;
 }
+static uint32_t bits(float f) {
+  uint32_t out;
+  memcpy(&out, &f, 4);
+  return out;
+}
+static cube_pointer_result step(cube_motion_sample *s) {
+  cube_pointer_result r = {0};
+  handler(s, &r);
+  s->ms += 20;
+  s->lo += 20000;
+  return r;
+}
+static void trajectories(void) {
+  for (int i = 0; i < 8; ++i) {
+    pointer_reset();
+    int axis = i & 1, flip = (i >> 2), sign = (i & 2) ? 1 : -1;
+    cube_motion_sample s = {.ms = 0xffffff00, .valid = 1, .flipped = flip};
+    cube_pointer_result r = {0};
+    for (int n = 0; n <= 23; ++n) {
+      r = step(&s);
+      assert(r.gesture == (n < 23 ? CUBE_POINTER_WAITING : 0));
+    }
+    uint32_t *input = axis ? &s.gx : &s.gy;
+    *input = bits((float)(sign * 4));
+    for (int n = 0; n < 20 && !r.down; n++)
+      r = step(&s);
+    int start = axis ? r.raw_y : r.raw_x;
+    for (int n = 0; n < 15; n++) {
+      assert(r.down && r.progress == 0);
+      r = step(&s);
+    }
+    assert(!r.down && (axis ? r.raw_y : r.raw_x) - start ==
+                          sign * (axis ? 240 : 168));
+    for (int n = 0; n < 34; ++n)
+      assert(!step(&s).down);
+    assert(step(&s).down);
+    s.contact = 1;
+    r = step(&s);
+    assert(!r.down && r.reset);
+  }
+  pointer_reset();
+  cube_motion_sample s = {.valid = 1, .gx = bits(2)};
+  for (int t = 0; t < 100; ++t)
+    assert(step(&s).gesture == CUBE_POINTER_WAITING);
+  assert(!step(&s).gesture);
+  s.page++;
+  for (int t = 0; t < 100; t++) {
+    cube_pointer_result r = step(&s);
+    assert(!r.down && !r.progress && r.x == 168 && r.y == 240 &&
+           r.gesture == CUBE_POINTER_WAITING);
+  }
+  s.gx = 0;
+  for (int t = 0; t < 45; ++t)
+    assert(!step(&s).down);
+  assert(step(&s).down);
+  s.gy = 0x7fc00000;
+  cube_pointer_result bad = step(&s);
+  assert(!bad.down && bad.reset && bad.gesture == CUBE_POINTER_WAITING);
+  s.gy = 0;
+  for (int t = 0; t < 68; t++)
+    assert(!step(&s).down);
+  assert(step(&s).down);
+  pointer_reset();
+  assert(step(&s).reset);
+  for (int t = 0; t < 35; t++)
+    step(&s);
+  s.ms += 200;
+  assert(step(&s).gesture == CUBE_POINTER_WAITING);
+}
+static void envelopes(void) {
+  uint8_t raw[] = {'G','T','P','4',1,44,1,136,19,30,0,10,0,0};
+  uint16_t p[5] = {0};
+  for (int version = 4; version >= 2; --version) {
+    int n = 6 + 2 * version;
+    raw[3] = '0' + version;
+    raw[n - 1] = 0xa5;
+    for (int i = 0; i < n - 1; i++)
+      raw[n - 1] ^= raw[i];
+    assert(!pointer_settings(raw, n, p));
+    assert(p[1] == 300 && p[2] == 5000 && p[3] == (version >= 3 ? 30 : 6)
+           && p[4] == (version >= 4 ? 10 : 2));
+    raw[n - 1] ^= 1;
+    assert(pointer_settings(raw, n, p) < 0);
+  }
+}
 int main(void) {
   cube_host_v1 *b = setup();
   b->request_numeric = numeric;
@@ -84,6 +169,9 @@ int main(void) {
   assert(!activate(b) && !render(0, view) && rows == 5);
   assert(!event(0, 2) && !event(0, 12) && error && v[1] == 100);
   assert(!event(0, 1) && handler);
+  envelopes();
+  trajectories();
+  pointer_reset();
   cube_pointer_result r = {0};
   cube_motion_sample s = {.ms = 0xffffff00, .valid = 1, .lo = 1000000};
   unsigned pressed = 0;
