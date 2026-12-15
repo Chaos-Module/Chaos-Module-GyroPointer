@@ -2,11 +2,14 @@
 #include "cube_development.h"
 static const cube_development_host *api;
 static const cube_host_v1 *host;
-static int error;
+static int error, volatile_off;
 #define config (api->base.input.terminal.settings)
 static void status_row(const cube_ui_v1 *ui) {
-  if (error)
-    ui->row(ui->parent, "操作失败", "请检查设置后重试", 0, CUBE_ROW_INFO);
+  if (volatile_off)
+    ui->row(ui->parent, "本次已关闭", "保存失败，重启后可能恢复", 0, CUBE_ROW_INFO);
+  else if (error)
+    ui->row(ui->parent, error == -22 ? "数值超出范围" : "设置未更改",
+            error == -22 ? "请按标注的范围输入" : "请重试", 0, CUBE_ROW_INFO);
 }
 static const uint16_t low[] = {0, 25, 300, 1, 0},
                       high[] = {1, 300, 5000, 30, 10};
@@ -38,7 +41,7 @@ static int32_t activate(const cube_host_v1 *h) {
     if (v[i] < low[i] || v[i] > high[i])
       return -22;
   pointer_reset();
-  error = 0;
+  error = volatile_off = 0;
   host = h;
   if (v[0] && api->motion(h->owner, sample)) {
     host = NULL;
@@ -49,6 +52,7 @@ static int32_t activate(const cube_host_v1 *h) {
 static int32_t deactivate(void) {
   if (host && v[0] && api->motion(host->owner, NULL))
     return -16;
+  pointer_reset();
   host = NULL;
   return 0;
 }
@@ -98,17 +102,26 @@ static int32_t event(uint32_t p, uint32_t a) {
   } else if (a != 1)
     return -22;
   uint16_t old = v[i];
-  v[i] = value;
-  pointer_reset();
-  if (!i)
+  if (value == old)
+    return 0;
+  if (i == 0)
     error = api->motion(host->owner, value ? sample : NULL);
   if (!error) {
+    v[i] = value;
     error = config.write_config(host->owner, (const uint8_t *)v, sizeof v);
-    if (error && !i)
-      api->motion(host->owner, old ? sample : NULL);
+    if (!error) {
+      volatile_off = 0;
+      pointer_reset();
+    } else if (i == 0 && !value) {
+      // A failed save must never resume a disabled input device.
+      volatile_off = 1;
+      pointer_reset();
+    } else {
+      if (i == 0)
+        api->motion(host->owner, NULL);
+      v[i] = old;
+    }
   }
-  if (error)
-    v[i] = old;
   host->redraw(host->owner);
   return 0;
 }

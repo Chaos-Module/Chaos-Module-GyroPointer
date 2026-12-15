@@ -113,5 +113,12 @@ int main(void) {
   assert(prefs[0] == 1 && prefs[1] == 100 && prefs[2] == 900 && prefs[3] == 6 &&
          prefs[4] == 2);
   assert(pointer_settings((const uint8_t *)"GTP1\2", 5, prefs) < 0);
+  assert(!event(0, 1) && !handler);
+  fail = 1;
+  assert(!event(0, 1) && error && !handler && !v[0]);
+  fail = 0;
+  assert(!event(0, 1) && !error && handler && v[0]);
+  fail = 1;
+  assert(!event(0, 1) && volatile_off && error && !handler && !v[0]);
   assert(!deactivate() && !handler);
 }
