@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
-#![allow(dead_code)]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {
@@ -11,9 +10,9 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 mod config;
 mod logic;
 use core::ptr;
-use logic::{raw_point, Controller, Motion};
-static mut CONTROLLER: Controller = Controller::new();
-static mut PAGE: Option<u32> = None;
+use logic::Tracker;
+static mut TRACKER: Tracker = Tracker::new();
+static mut RESET_PENDING: bool = false;
 #[no_mangle]
 pub unsafe extern "C" fn pointer_settings(data: *const u8, length: u32, result: *mut u16) -> i32 {
     if length > 14 || data.is_null() || result.is_null() {
@@ -27,8 +26,8 @@ pub unsafe extern "C" fn pointer_settings(data: *const u8, length: u32, result: 
 }
 #[no_mangle]
 pub unsafe extern "C" fn pointer_reset() {
-    CONTROLLER = Controller::new();
-    PAGE = None;
+    TRACKER = Tracker::new();
+    RESET_PENDING = true;
 }
 #[repr(C)]
 pub struct Input {
@@ -63,36 +62,13 @@ pub unsafe extern "C" fn pointer_update(
     out: *mut Output,
     values: *const [u16; 5],
 ) {
-    let s = &*input;
-    let c = &mut *ptr::addr_of_mut!(CONTROLLER);
-    let v = &*values;
-    let flipped = s.flipped == 1;
-    let frame = if s.valid == 0 {
-        c.suspend()
-    } else {
-        if PAGE.is_some_and(|old| old != s.page) {
-            c.reset_page(s.ms);
-        }
-        PAGE = Some(s.page);
-        let motion = Motion {
-            timestamp_us: (s.hi as u64) << 32 | s.lo as u64,
-            x: f32::from_bits(s.gx),
-            y: f32::from_bits(s.gy),
-            z: f32::from_bits(s.gz),
-        };
-        c.configure(v[1] as u32, v[2] as u32, v[3] as u32, v[4] as u32, s.ms)
-            .unwrap_or_else(|| c.update(s.ms, Some(motion), s.contact != 0, flipped))
-    };
-    let raw = raw_point(frame.touch.point, flipped);
-    out.write(Output {
-        x: frame.cursor.x,
-        y: frame.cursor.y,
-        progress: frame.progress,
-        gesture: 0,
-        raw_x: raw.x,
-        raw_y: raw.y,
-        direct: 1,
-        down: frame.touch.pressed as u32,
-        reset: frame.reset_input as u32,
-    });
+    if input.is_null() || out.is_null() || values.is_null() {
+        return;
+    }
+    let mut result = (&mut *ptr::addr_of_mut!(TRACKER)).frame(&*input, &*values);
+    // Settings are changed between ticks. Cancel any native press which
+    // predates the replacement tracker before emitting its first release.
+    result.reset |= ptr::replace(ptr::addr_of_mut!(RESET_PENDING), false) as u32;
+    out.write(result);
 }
+const _: () = assert!(core::mem::size_of::<Input>() == 48 && core::mem::size_of::<Output>() == 36);
