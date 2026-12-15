@@ -1,67 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
-// Original Chaos authors. Reused by permission from WenHuaYiYang/Chaos-Module
-// at b2dcd6b9315552d5becce52a2181cc322f8f9a51, supervisor/src/gyro_pointer/config.rs
-//! GTP1/GTP2/GTP3 retain saved fields and gain defaults for newer preferences.
-use super::logic::*;
+//! Read-only import of the historical GTP envelope. Cube settings use five
+//! little-endian u16s in the same order as the page's five controls.
+pub const DEFAULTS: [u16; 5] = [0, 100, 900, 6, 2];
+const BOUNDS: [(u16, u16); 5] = [(0, 1), (25, 300), (300, 5000), (1, 30), (0, 10)];
 
-pub const LENGTH: usize = 14;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Config {
-    pub enabled: bool,
-    pub sensitivity: u32,
-    pub confirm_ms: u32,
-    pub tolerance_px: u32,
-    pub page_pause_s: u32,
-}
-
-impl Config {
-    pub const fn defaults() -> Self {
-        Self { enabled: false, sensitivity: SENSITIVITY_DEFAULT, confirm_ms: DWELL_MS,
-               tolerance_px: TOLERANCE_DEFAULT_PX, page_pause_s: PAGE_PAUSE_DEFAULT_S }
+pub fn decode(data: &[u8]) -> Option<[u16; 5]> {
+    let (version, body) = data.split_at_checked(4)?;
+    let count = match version {
+        b"GTP1" if body.len() == 1 => 0,
+        b"GTP2" if body.len() == 6 => 2,
+        b"GTP3" if body.len() == 8 => 3,
+        b"GTP4" if body.len() == 10 => 4,
+        _ => return None,
+    };
+    if count != 0 && data.iter().copied().reduce(|a, b| a ^ b) != Some(0xa5) {
+        return None;
     }
-    pub fn valid(self) -> bool {
-        (SENSITIVITY_MIN..=SENSITIVITY_MAX).contains(&self.sensitivity)
-            && (CONFIRM_MIN_MS..=CONFIRM_MAX_MS).contains(&self.confirm_ms)
-            && (TOLERANCE_MIN_PX..=TOLERANCE_MAX_PX).contains(&self.tolerance_px)
-            && (PAGE_PAUSE_MIN_S..=PAGE_PAUSE_MAX_S).contains(&self.page_pause_s)
+    let mut settings = DEFAULTS;
+    settings[0] = body[0].into();
+    for (dst, pair) in settings[1..].iter_mut().zip(body[1..].chunks_exact(2)) {
+        *dst = u16::from_le_bytes([pair[0], pair[1]]);
     }
-    pub fn encode(self) -> [u8; LENGTH] {
-        let mut bytes = [0u8; LENGTH];
-        bytes[..4].copy_from_slice(b"GTP4"); bytes[4] = u8::from(self.enabled);
-        bytes[5..7].copy_from_slice(&(self.sensitivity as u16).to_le_bytes());
-        bytes[7..9].copy_from_slice(&(self.confirm_ms as u16).to_le_bytes());
-        bytes[9..11].copy_from_slice(&(self.tolerance_px as u16).to_le_bytes());
-        bytes[11..13].copy_from_slice(&(self.page_pause_s as u16).to_le_bytes());
-        bytes[13] = bytes[..13].iter().fold(0xa5, |a, b| a ^ b);
-        bytes
-    }
-    pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() == 5 && &bytes[..4] == b"GTP1" && bytes[4] <= 1 {
-            return Some(Self { enabled: bytes[4] == 1, ..Self::defaults() });
-        }
-        let legacy = bytes.len() == 10 && &bytes[..4] == b"GTP2";
-        let with_tolerance = bytes.len() == 12 && &bytes[..4] == b"GTP3";
-        let current = bytes.len() == LENGTH && &bytes[..4] == b"GTP4";
-        if !legacy && !with_tolerance && !current { return None; }
-        let last = bytes.len()-1;
-        if bytes[4] > 1 || bytes[..last].iter().fold(0xa5, |a, b| a ^ b) != bytes[last] { return None; }
-        let config = Self {
-            enabled: bytes[4] == 1,
-            sensitivity: u16::from_le_bytes([bytes[5], bytes[6]]) as u32,
-            confirm_ms: u16::from_le_bytes([bytes[7], bytes[8]]) as u32,
-            tolerance_px: if with_tolerance || current { u16::from_le_bytes([bytes[9], bytes[10]]) as u32 }
-                          else { TOLERANCE_DEFAULT_PX },
-            page_pause_s: if current { u16::from_le_bytes([bytes[11], bytes[12]]) as u32 }
-                          else { PAGE_PAUSE_DEFAULT_S },
-        };
-        if config.valid() { Some(config) } else { None }
-    }
-}
-
-pub fn parse_number(text: &[u8]) -> Option<u32> {
-    if text.is_empty() || text.len() > 4 { return None; }
-    let mut value = 0;
-    for c in text { if !c.is_ascii_digit() { return None; } value = value * 10 + (c-b'0') as u32; }
-    Some(value)
+    settings
+        .iter()
+        .zip(BOUNDS)
+        .all(|(&v, (min, max))| (min..=max).contains(&v))
+        .then_some(settings)
 }

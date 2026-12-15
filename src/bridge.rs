@@ -19,16 +19,10 @@ pub unsafe extern "C" fn pointer_settings(data: *const u8, length: u32, result: 
     if length > 14 || data.is_null() || result.is_null() {
         return -22;
     }
-    let Some(c) = config::Config::decode(core::slice::from_raw_parts(data, length as usize)) else {
+    let Some(c) = config::decode(core::slice::from_raw_parts(data, length as usize)) else {
         return -22;
     };
-    result.cast::<[u16; 5]>().write([
-        c.enabled as u16,
-        c.sensitivity as u16,
-        c.confirm_ms as u16,
-        c.tolerance_px as u16,
-        c.page_pause_s as u16,
-    ]);
+    result.cast::<[u16; 5]>().write(c);
     0
 }
 #[no_mangle]
