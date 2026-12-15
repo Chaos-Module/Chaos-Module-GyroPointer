@@ -1,7 +1,7 @@
 schema = 1
 id = "gyro_pointer"
 name = "触控点"
-version = "0.2.0"
+version = "0.3.0"
 license = "Apache-2.0"
 entry = "cube_plugin"
 sdk_abi = 1
