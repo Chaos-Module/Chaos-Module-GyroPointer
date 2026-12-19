@@ -5,8 +5,14 @@ use super::{Input, Output};
 
 type Pixel = [i32; 2];
 type Position = [f32; 2];
-const CENTER: Pixel = [168, 240];
-const EXTENT: Pixel = [335, 479];
+const SIZE: Pixel = if cfg!(feature = "display-432x514") {
+    [432, 514]
+} else {
+    [336, 480]
+};
+const CENTER: Pixel = [SIZE[0] / 2, SIZE[1] / 2];
+const START: Position = [CENTER[0] as f32, CENTER[1] as f32];
+const EXTENT: Pixel = [SIZE[0] - 1, SIZE[1] - 1];
 const WAITING: u32 = 1 << 31;
 
 #[derive(Clone, Copy)]
@@ -204,7 +210,7 @@ pub struct Tracker {
 impl Tracker {
     pub const fn new() -> Self {
         Self {
-            pos: [168., 240.],
+            pos: START,
             velocity: [0.; 2],
             bias: [0.; 2],
             packet: None,
@@ -263,7 +269,7 @@ impl Tracker {
         if !invalid {
             let route = (s.page, s.flipped);
             if self.route.replace(route).is_some_and(|old| old != route) {
-                self.pos = [168., 240.];
+                self.pos = START;
                 self.velocity = [0.; 2];
                 self.actions = Gestures::EMPTY;
                 self.phase = Phase::Page(s.ms);

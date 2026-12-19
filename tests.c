@@ -2,6 +2,12 @@
 #include "src/main.c"
 #include <assert.h>
 #include <string.h>
+#ifndef CHAOS_DISPLAY_WIDTH
+#define CHAOS_DISPLAY_WIDTH 336
+#define CHAOS_DISPLAY_HEIGHT 480
+#endif
+#define MID_X (CHAOS_DISPLAY_WIDTH / 2)
+#define MID_Y (CHAOS_DISPLAY_HEIGHT / 2)
 static uint8_t saved[512];
 static uint32_t length, rows;
 static int fail;
@@ -108,7 +114,7 @@ static void trajectories(void) {
       r = step(&s);
     }
     assert(!r.down && (axis ? r.raw_y : r.raw_x) - start ==
-                          sign * (axis ? 240 : 168));
+                          sign * (axis ? MID_Y : MID_X));
     for (int n = 0; n < 34; ++n)
       assert(!step(&s).down);
     assert(step(&s).down);
@@ -124,7 +130,7 @@ static void trajectories(void) {
   s.page++;
   for (int t = 0; t < 100; t++) {
     cube_pointer_result r = step(&s);
-    assert(!r.down && !r.progress && r.x == 168 && r.y == 240 &&
+    assert(!r.down && !r.progress && r.x == MID_X && r.y == MID_Y &&
            r.gesture == CUBE_POINTER_WAITING);
   }
   s.gx = 0;
@@ -177,7 +183,7 @@ int main(void) {
   unsigned pressed = 0;
   for (int tick = 0; tick < 118; tick++) {
     handler(&s, &r);
-    assert(r.direct && r.x == 168 && r.y == 240);
+    assert(r.direct && r.x == MID_X && r.y == MID_Y);
     pressed += r.down;
     s.ms += 20;
     s.lo += 20000;
